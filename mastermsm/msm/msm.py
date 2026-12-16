@@ -544,7 +544,7 @@ class MSM(object):
             evals, lvecs, rvecs = msm_lib.calc_eigsT(trans_boots, sym=self.sym)
             tauT_boots.append(
                 msm_lib.calc_tauT(evals, self.lagt)[:neigs])
-            peqT_boots.append(rvecs[:,0]/np.sum(rvecs[:,0]))
+            peqT_boots.append(np.real(rvecs[:,0]/np.sum(rvecs[:,0])))
             keep_keys_boots.append(keep_keys)
 
         self.peq_ave, self.peq_std = msm_lib.peq_averages(peqT_boots, \
