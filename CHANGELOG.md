@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Bug fixes
+- `calc_trans_rev`: add a machine-precision floor (`step < 1e-15`) so
+  matrices already converged to roundoff do not spin to `max_iter` and
+  issue a spurious `RuntimeWarning`.
+- `calc_eigsK` / `run_commit` (`do_pfold`): take the real part of the
+  stationary eigenvector so non-reversible rate matrices with complex
+  eigenvalues no longer emit `ComplexWarning` or return complex `kf`.
+- `calc_mlrate` (MLPB): measure cycle-to-cycle convergence against the
+  previous cycle's best negative log-likelihood (`ml_best`) instead of
+  the finite-temperature cycle mean, fixing >10 min stalls on small
+  count matrices, and add a `max_cycles` safeguard.
+
 ### New features
 - Restored `examples/mueller_potential/mueller_potential.ipynb` for
   multi-trajectory Brownian dynamics on the 2D Müller-Brown potential

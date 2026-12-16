@@ -149,11 +149,11 @@ def calc_eigsK(rate, evecs=False):
             if len(tauK) == 1:
                 ieqK = iiK
 
-    # equilibrium probabilities
+    # equilibrium probabilities (stationary eigenvector is real)
     ieqK, _ = elistK[0]
     peqK_sum = reduce(lambda x, y: x + y, map(lambda x: rvecsK[x,ieqK],
         range(nkeys)))
-    peqK = rvecsK[:,ieqK]/peqK_sum
+    peqK = np.real(rvecsK[:,ieqK]/peqK_sum)
 
     if not evecs:
         return tauK, peqK
@@ -377,6 +377,7 @@ def run_commit(states, K, peq, FF, UU):
         Folding rate from flux over population relationship.
 
     """
+    peq = np.real(np.asarray(peq))
     nstates = len(states)
     # define end-states
     UUFF = UU + FF
@@ -687,7 +688,7 @@ def calc_trans_rev(nkeep, keep_states, count, tol=1e-10, max_iter=1000000):
         _, pi_new = update(pi)
         step = np.max(np.abs(np.log(pi_new) - np.log(pi)))
         pi = pi_new
-        if step == 0.:
+        if step < 1e-15:
             converged = True
             break
         if step_old is not None and step_old > 0.:
@@ -810,7 +811,7 @@ def rand_rate(nkeep, count):
         rand_rate[i,i] = -np.sum(rand_rate[:,i] )
     return rand_rate
 
-def calc_mlrate(nkeep, count, lagt, rate_init):
+def calc_mlrate(nkeep, count, lagt, rate_init, max_cycles=100):
     """ Calculate rate matrix using maximum likelihood Bayesian method.
 
     We use a the MLPB method described by Buchete and Hummer [#]_.
@@ -823,6 +824,10 @@ def calc_mlrate(nkeep, count, lagt, rate_init):
         Transition matrix.
     lagt : float
         The lag time.
+    rate_init : np.array
+        Initial rate matrix.
+    max_cycles : int, optional
+        Maximum number of annealing cycles before stopping with a warning.
 
     Returns
     -------
@@ -898,13 +903,18 @@ def calc_mlrate(nkeep, count, lagt, rate_init):
             print ("   acceptance :%g"%(float(accept)/nsteps))
             accept = 0
             print (rate_prev)
-            print ("   L old =", ml_ref,"; L new:", ml_prev)
-            improvement = (ml_ref - ml_cum[-1])/ml_ref
+            print ("   L old =", ml_ref,"; L new:", ml_best)
+            improvement = (ml_ref - ml_best)/ml_ref if ml_ref > 0. else 0.
             print ("   improvement :%g"%improvement)
-            if improvement > 0.001 or ncycle < 3:
+            if (improvement > 0.001 or ncycle < 3) and ncycle < max_cycles:
                 nstep = 0
-                ml_ref = np.mean(ml_cum[-nsteps:])
+                ml_ref = ml_best
             else:
+                if ncycle >= max_cycles and improvement > 0.001:
+                    warnings.warn("MLPB optimization did not converge in "
+                                  "%i cycles (last relative improvement "
+                                  "%.2e)." % (max_cycles, improvement),
+                                  RuntimeWarning, stacklevel=2)
                 break
         elif nstep % nfreq == 0:
             ml_cum.append(ml_prev)
@@ -1139,6 +1149,7 @@ def partial_pfold(states, K, d_K, FF, UU, elem):
 def partial_flux(states, peq, K, pfold, d_peq, d_K, d_pfold, target):
     """ Calculates derivative of reactive flux """
     # flux matrix and reactive flux
+    peq = np.real(np.asarray(peq))
     nstates = len(states)
     sum_d_flux = 0
     d_J = np.zeros((nstates,nstates),float)

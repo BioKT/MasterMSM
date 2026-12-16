@@ -896,6 +896,23 @@ class TestMSMCommittor(unittest.TestCase):
         m.do_pfold(FF=2, UU=0)
         np.testing.assert_allclose(m.pfold, pf_list)
 
+    def test_do_pfold_complex_rate_spectrum(self):
+        """ Non-reversible cyclic rate matrix has complex eigenvalues,
+        but peqK and committor/flux outputs stay real with no ComplexWarning. """
+        K = np.array([[-0.2, 0.0, 0.2],
+                      [0.2, -0.2, 0.0],
+                      [0.0, 0.2, -0.2]])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            _, peqK = msm_lib.calc_eigsK(K)
+            J, pfold, sum_flux, kf = msm_lib.run_commit(
+                [0, 1, 2], K, peqK, [2], [0])
+        self.assertTrue(np.isrealobj(peqK))
+        self.assertTrue(np.isrealobj(J))
+        self.assertTrue(np.isrealobj(kf))
+        np.testing.assert_allclose(peqK, [1./3., 1./3., 1./3.])
+        self.assertGreater(kf, 0.)
+
     def test_sensitivity(self):
         m = self.msm
         m.sensitivity(FF=[2], UU=[0])
@@ -1134,6 +1151,37 @@ class TestReversibleMLE(unittest.TestCase):
         C = self._chain_counts(n=n, barrier=1.)
         with self.assertWarns(RuntimeWarning):
             msm_lib.calc_trans_rev(n, list(range(n)), C, max_iter=10)
+
+    def test_two_state_machine_epsilon_converges(self):
+        """ Two-state matrices at machine precision exit without spinning
+        to max_iter or warning. """
+        C = np.array([[10000., 7.], [7., 30000.]])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            T = msm_lib.calc_trans_rev(2, [0, 1], C, max_iter=100)
+        Tn = msm_lib.calc_trans(2, [0, 1], C)
+        np.testing.assert_allclose(T, Tn, rtol=1e-12)
+
+    def test_mlpb_small_counts_converges(self):
+        """ MLPB converges cleanly on small count matrices (~200 counts)
+        rather than stalling on finite-temperature fluctuations. """
+        np.random.seed(0)
+        C = np.array([[90., 10.], [10., 90.]])
+        T = msm_lib.calc_trans(2, [0, 1], C)
+        K_init = msm_lib.calc_rate(2, T, 1.0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with contextlib.redirect_stdout(io.StringIO()):
+                K_fit, _, _ = msm_lib.calc_mlrate(2, C, 1.0, K_init)
+        np.testing.assert_allclose(K_fit, logm(T).real, rtol=0.05)
+
+    def test_mlpb_max_cycles_warns(self):
+        np.random.seed(0)
+        C = np.array([[90., 10.], [10., 90.]])
+        K_bad = np.array([[-1.0, 1.0], [1.0, -1.0]])
+        with self.assertWarns(RuntimeWarning):
+            with contextlib.redirect_stdout(io.StringIO()):
+                msm_lib.calc_mlrate(2, C, 1.0, K_bad, max_cycles=1)
 
     def test_mlpb_warns_with_sym(self):
         np.random.seed(0)
